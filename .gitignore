@@ -1,0 +1,22 @@
+node_modules/
+dist/
+build/
+.env
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backend/data/*.db
+backend/data/*.db-*
+backend/data/kb/
+.DS_Store
+Thumbs.db
+*.log
+.vite/
+coverage/
+.cache/
+uploads/
+tmp/
+Sheep_study_studio api.txt
+.idea/
+.vscode/

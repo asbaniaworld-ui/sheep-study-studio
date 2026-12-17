@@ -1,0 +1,119 @@
+{
+  "ok": true,
+  "summary": {
+    "total": 234,
+    "expected_total": 234,
+    "type_counts": {
+      "fill_blank": 64,
+      "single_choice": 76,
+      "true_false": 94
+    },
+    "expected_type_counts": {
+      "single_choice": 76,
+      "fill_blank": 64,
+      "true_false": 94
+    },
+    "unique_ids": 234,
+    "chapter_counts": {
+      "1": 6,
+      "2": 41,
+      "3": 22,
+      "4": 19,
+      "5": 13,
+      "6": 21,
+      "7": 13,
+      "8": 13,
+      "9": 1,
+      "10": 50,
+      "11": 22,
+      "12": 5,
+      "supplemental": 8
+    },
+    "supplemental_count": 8,
+    "auto_grade_false": [
+      "Q162",
+      "Q163"
+    ],
+    "special_notes": [
+      {
+        "question_id": "Q025",
+        "status": "corrected_with_course_PPT",
+        "detail": "原答案A改为B。CO2为线性三原子分子，平动3、转动2、振动3N-5=4；依据课程PPT PDF第811页。"
+      },
+      {
+        "question_id": "Q133",
+        "status": "recovered_from_question_tail",
+        "detail": "原始题目把答案写在题干末尾，已拆分到correct_answer字段。"
+      },
+      {
+        "question_id": "Q162",
+        "status": "source_answer_incomplete",
+        "detail": "题干有8个空，原答案仅列7项；未猜补第8项，需老师确认，禁止自动判分。"
+      },
+      {
+        "question_id": "Q163",
+        "status": "supplemented_missing_source_answer",
+        "detail": "原材料答案栏为空；按朗伯-比尔定律补充A=lg(I0/I)=εbc，标明为补充答案，禁止自动判分。"
+      },
+      {
+        "question_id": "Q064",
+        "status": "mapping_note",
+        "detail": "归入第二章；PPT PDF第102页提及穆斯堡尔谱基于γ射线与原子核相互作用，但未形成独立专题。"
+      },
+      {
+        "question_id": "Q090",
+        "status": "mapping_note",
+        "detail": "归入第二章扩展应用；PPT PDF第102页仅提及穆斯堡尔谱原理，Fe氧化物鉴别应用未在课件中展开。"
+      },
+      {
+        "question_id": "Q174",
+        "status": "mapping_note",
+        "detail": "归入第二章紫外-可见辐射相互作用基础；PPT PDF第121页介绍UV-Vis吸收光谱，PDF第793页明确给出200–800 nm范围。"
+      }
+    ]
+  },
+  "issues": [
+    {
+      "level": "info",
+      "code": "SPECIAL_ANSWER",
+      "message": "source_answer_incomplete: 题干设置8个空，原材料答案仅列出7项。未擅自补出第8项；请向老师确认。此题不启用自动判分。",
+      "question_id": "Q162"
+    },
+    {
+      "level": "info",
+      "code": "SPECIAL_ANSWER",
+      "message": "supplemented_missing_source_answer: 原材料答案栏为空。此处按朗伯-比尔定律补充标准表达式；老师PPT中未检索到该公式。为避免公式等价写法误判，暂不启用自动判分。",
+      "question_id": "Q163"
+    },
+    {
+      "level": "warning",
+      "code": "DUPLICATE_STEM",
+      "message": "疑似重复题干：Q024, Q175",
+      "question_id": "Q024"
+    },
+    {
+      "level": "warning",
+      "code": "DUPLICATE_STEM",
+      "message": "疑似重复题干：Q059, Q172",
+      "question_id": "Q059"
+    },
+    {
+      "level": "warning",
+      "code": "DUPLICATE_STEM",
+      "message": "疑似重复题干：Q068, Q069",
+      "question_id": "Q068"
+    },
+    {
+      "level": "warning",
+      "code": "DUPLICATE_STEM",
+      "message": "疑似重复题干：Q083, Q084, Q085",
+      "question_id": "Q083"
+    },
+    {
+      "level": "warning",
+      "code": "DUPLICATE_STEM",
+      "message": "疑似重复题干：Q104, Q105",
+      "question_id": "Q104"
+    }
+  ]
+}

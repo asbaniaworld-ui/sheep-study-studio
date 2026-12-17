@@ -1,0 +1,21 @@
+{
+  "name": "sheep-study-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "材料科学研究方法 AI 智能学习系统",
+  "scripts": {
+    "install:all": "npm install && npm install --prefix backend && npm install --prefix frontend",
+    "dev": "concurrently -n server,web -c blue,green \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "start": "npm run start --prefix backend",
+    "import:questions": "npm run import:questions --prefix backend",
+    "validate:questions": "npm run validate:questions --prefix backend",
+    "build:kb": "npm run build:kb --prefix backend",
+    "test:api": "npm run test:api --prefix backend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
