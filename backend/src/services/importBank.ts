@@ -16,7 +16,8 @@ export function importQuestionBank(options?: { clearProgress?: boolean }): {
   }
 
   const db = getDb();
-  const clearProgress = options?.clearProgress !== false;
+  // 默认保留做题记录；仅显式 clearProgress: true 时清空
+  const clearProgress = options?.clearProgress === true;
 
   runTransaction(() => {
     if (clearProgress) {

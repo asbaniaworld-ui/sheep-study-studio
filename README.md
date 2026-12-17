@@ -92,7 +92,8 @@ npm run dev
 |---|---|
 | `npm run dev` | 同时启动前后端 |
 | `npm run validate:questions` | 题库校验 |
-| `npm run import:questions` | 导入题库到 SQLite |
+| `npm run import:questions` | 导入题库到 SQLite（默认保留做题记录） |
+| `npm run import:questions -- --clear-progress` | 导入题库并清空练习/错题记录 |
 | `npm run build:kb` | 重建 PPT 知识库 |
 | `npm run test:api` | 后端核心功能测试 |
 | `npm run build` | 生产构建 |
@@ -104,11 +105,19 @@ npm run dev
 - 引用区分 **PDF 真实页码** 与（若可识别的）课件幻灯片编号
 - PPT 无依据时会明确提示；通用知识标记为「补充知识」
 
-## 数据持久化
+## 数据持久化（学习记录不会丢）
 
-SQLite 数据库默认路径：`backend/data/sheep_study.db`
+SQLite 数据库默认路径：`backend/data/sheep_study.db`（已在 `.gitignore`，每人本地一份）。
 
 包含：题目、练习会话、答题记录、错题本、AI 解析、聊天记录、PPT 页面索引。
+
+保证：
+
+- **重新打开 / 重启服务**：只要不删 `sheep_study.db`，练习进度、错题本、AI 对话都会保留
+- **再次启动自动导入**：仅当数据库里还没有题目时才会导入；已有题库时不会清空学习记录
+- **手动重导题库**：`npm run import:questions` 默认**保留**做题记录；若确实要清空，再加 `--clear-progress`
+
+发给朋友使用时：每人各自克隆运行，学习记录互不影响、保存在各自电脑上。
 
 ## 验收相关报告
 

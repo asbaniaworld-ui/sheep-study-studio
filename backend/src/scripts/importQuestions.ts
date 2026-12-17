@@ -1,6 +1,13 @@
 import { importQuestionBank } from '../services/importBank.js';
 
-const result = importQuestionBank({ clearProgress: true });
+// 重新导入题库时默认保留练习/错题记录，避免“一打开就被清空”
+const clearProgress = process.argv.includes('--clear-progress');
+const result = importQuestionBank({ clearProgress });
+if (clearProgress) {
+  console.log('已按 --clear-progress 清空练习与错题记录');
+} else {
+  console.log('已保留既有练习与错题记录（如需清空请加 --clear-progress）');
+}
 console.log('导入完成');
 console.log(`题目: ${result.questionCount}`);
 console.log(`章节: ${result.chapterCount}`);
