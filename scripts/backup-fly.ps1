@@ -47,11 +47,10 @@ if ($verifyCode -ne 0 -or -not $verify) { Fail "本地副本无法打开：$loca
 Write-Host "服务器计数: $counts"
 Write-Host "本地副本 sheep: $verify"
 
-$vol = (fly volumes list -a $app --json 2>$null | ConvertFrom-Json | Where-Object { $_.Name -eq "sheep_data" } | Select-Object -First 1).id
-if ($vol) {
-  fly volumes snapshots create $vol -a $app 2>&1 | Out-Null
-  if ($LASTEXITCODE -eq 0) { Write-Host "已触发 Fly 卷快照 ($vol)" }
-  else { Write-Host "Fly 卷快照创建失败（本地备份已完成，可忽略）" -ForegroundColor Yellow }
+# 新副本已校验通过，才清掉本机旧备份，只留最新一份
+Get-ChildItem $dir -Filter *.db | Where-Object { $_.FullName -ne $local } | ForEach-Object {
+  Remove-Item $_.FullName -Force
+  Write-Host "已清理旧备份 $($_.Name)"
 }
 
 Write-Host ""

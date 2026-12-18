@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { config } from '../config.js';
 
-const KEEP_BACKUPS = 40;
+// 新快照写完后才删旧的，所以任何时刻至少有一份完整备份
+const KEEP_BACKUPS = 1;
 const DAILY_INTERVAL_MS = 20 * 60 * 60 * 1000;
 
 export function backupDir(): string {
@@ -28,7 +29,7 @@ export function listBackups(): Array<{ file: string; path: string; size: number;
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-/** 一致性快照（VACUUM INTO，WAL 模式下可在服务运行中执行）；保留最近 KEEP_BACKUPS 份 */
+/** 一致性快照（VACUUM INTO，WAL 模式下可在服务运行中执行）；只保留最新 KEEP_BACKUPS 份 */
 export function backupDatabase(db: DatabaseSync, reason: string): string {
   const dir = backupDir();
   fs.mkdirSync(dir, { recursive: true });

@@ -18,7 +18,7 @@ alwaysApply: true
 ## 备份（出问题之前先备份）
 
 - **每次 `fly deploy` 前必须先跑 `scripts/backup-fly.ps1`**，确认本机 `backups/` 拿到新副本且 sheep 计数正确后才部署；备份失败就不部署
-- 服务启动时：有 schema 升级先自动快照（`pre-migrate`），否则每 20 小时一份（`daily`），存 `/data/backups`，保留最近 40 份
+- 服务启动时：有 schema 升级先自动快照（`pre-migrate`），否则每 20 小时一份（`daily`），存 `/data/backups`，只保留最新一份（新的写完才删旧的）；本机 `backups/` 同样只留最新一份，Fly 卷自动快照保留 1 天
 - 任何会动 DB 的手工操作（ssh 改库、恢复、迁移脚本）前，同样先备份
 - 备份文件含个人记录，`backups/` 已 gitignore，禁止提交
 
