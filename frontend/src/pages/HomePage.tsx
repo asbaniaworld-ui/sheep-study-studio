@@ -56,7 +56,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      <div className="entry-grid entry-grid-two">
+      <div className="entry-grid entry-grid-three">
         <Link to="/chapters" className="entry-card primary">
           <div>
             <h3>章节练习</h3>
@@ -70,6 +70,13 @@ export default function HomePage() {
             <p>打乱章节与题型综合检测，适合模拟考试与掌握度检验。</p>
           </div>
           <Button>开始抽题</Button>
+        </Link>
+        <Link to="/memorize" className="entry-card tertiary">
+          <div>
+            <h3>背题模式</h3>
+            <p>按原题库顺序浏览客观题，点开即看答案与知识点，不计分、不进错题本。</p>
+          </div>
+          <Button>开始背题</Button>
         </Link>
       </div>
 

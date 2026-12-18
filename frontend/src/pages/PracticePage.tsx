@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Input, Progress, Spin, Tag, message } from 'antd';
 import { DownOutlined, UpOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, typeLabel } from '../api';
+import { api, friendlyAiError, typeLabel } from '../api';
 import AnalysisView from '../components/AnalysisView';
 import {
   blanksFromPreviousAnswer,
@@ -36,6 +36,7 @@ export default function PracticePage() {
   const [answer, setAnswer] = useState<any>('');
   const [grade, setGrade] = useState<any>(null);
   const [aiContent, setAiContent] = useState<string>('');
+  const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [dotsOpen, setDotsOpen] = useState(false);
   const [startedAt] = useState(Date.now());
@@ -180,13 +181,8 @@ export default function PracticePage() {
       });
       setGrade(result.grade);
       setSession(result.session);
-      if (result.ai_explanation) {
-        setAiContent(result.ai_explanation);
-      } else if (result.ai_error) {
-        setAiContent(`AI 解析暂时不可用：${result.ai_error}。可点击下方按钮重试。`);
-      } else {
-        setAiContent('暂未生成辨析，可点击下方按钮重试。');
-      }
+      setAiContent(result.ai_explanation || '');
+      setAiError(result.ai_explanation ? null : friendlyAiError({ message: result.ai_error || '' }));
     } catch (e: any) {
       message.error(e.message);
     } finally {
@@ -211,11 +207,12 @@ export default function PracticePage() {
         grade_result: grade?.result || 'incorrect',
       });
       setAiContent(ai.content);
+      setAiError(null);
       if (grade?.result === 'incorrect') {
         message.success('辨析已生成并写入错题本');
       }
     } catch (e: any) {
-      setAiContent(`AI 解析暂时不可用：${e.message}`);
+      setAiError(friendlyAiError(e));
     } finally {
       setAiLoading(false);
     }
@@ -389,8 +386,10 @@ export default function PracticePage() {
             <AnalysisView
               content={aiContent}
               loading={aiLoading || submitting}
-              emptyText="辨析生成失败时可点下方重试"
+              emptyText={`${aiError || '辨析暂未生成'}（不影响本题判分）`}
               defaultOpenDetailed={false}
+              onRegenerate={loadAi}
+              regenerating={aiLoading}
             />
             {!aiLoading && !aiContent && (
               <Button size="small" loading={aiLoading} onClick={loadAi} style={{ marginTop: 8 }}>

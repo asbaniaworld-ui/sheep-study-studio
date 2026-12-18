@@ -1,53 +1,60 @@
 import { getDb, getMeta } from '../db/index.js';
 import { getWrongBookStats } from './wrongBook.js';
 
-export function getDashboard() {
+export function getDashboard(userId: string) {
   const db = getDb();
   const totalQuestions = (db.prepare(`SELECT COUNT(*) AS c FROM questions WHERE section_id != 'supplemental'`).get() as { c: number }).c;
   const supplemental = (db.prepare(`SELECT COUNT(*) AS c FROM questions WHERE section_id = 'supplemental'`).get() as { c: number }).c;
 
   const practiced = db
     .prepare(
-      `SELECT COUNT(DISTINCT question_id) AS c FROM answer_records ar
+      `SELECT COUNT(DISTINCT ar.question_id) AS c FROM answer_records ar
+       JOIN practice_sessions ps ON ps.id = ar.session_id
        JOIN questions q ON q.id = ar.question_id
-       WHERE q.section_id != 'supplemental'`,
+       WHERE ps.user_id = ? AND q.section_id != 'supplemental'`,
     )
-    .get() as { c: number };
+    .get(userId) as { c: number };
 
   const correctDistinct = db
     .prepare(
       `SELECT COUNT(DISTINCT ar.question_id) AS c
        FROM answer_records ar
+       JOIN practice_sessions ps ON ps.id = ar.session_id
        JOIN questions q ON q.id = ar.question_id
-       WHERE q.section_id != 'supplemental' AND ar.grade_result = 'correct'
+       WHERE ps.user_id = ? AND q.section_id != 'supplemental' AND ar.grade_result = 'correct'
          AND NOT EXISTS (
            SELECT 1 FROM wrong_book w
-           WHERE w.question_id = ar.question_id AND w.mastery_status != 'mastered'
+           WHERE w.user_id = ? AND w.question_id = ar.question_id AND w.mastery_status != 'mastered'
          )`,
     )
-    .get() as { c: number };
+    .get(userId, userId) as { c: number };
 
   const stats = db
     .prepare(
       `SELECT
-        SUM(CASE WHEN grade_result='correct' THEN 1 ELSE 0 END) AS correct,
-        SUM(CASE WHEN grade_result='incorrect' THEN 1 ELSE 0 END) AS incorrect
-       FROM answer_records`,
+        SUM(CASE WHEN ar.grade_result='correct' THEN 1 ELSE 0 END) AS correct,
+        SUM(CASE WHEN ar.grade_result='incorrect' THEN 1 ELSE 0 END) AS incorrect
+       FROM answer_records ar
+       JOIN practice_sessions ps ON ps.id = ar.session_id
+       WHERE ps.user_id = ?`,
     )
-    .get() as { correct: number; incorrect: number };
+    .get(userId) as { correct: number; incorrect: number };
 
-  const duration = db.prepare(`SELECT SUM(duration_ms) AS ms FROM practice_sessions`).get() as { ms: number };
-  const wrongStats = getWrongBookStats();
+  const duration = db
+    .prepare(`SELECT SUM(duration_ms) AS ms FROM practice_sessions WHERE user_id = ?`)
+    .get(userId) as { ms: number };
+  const wrongStats = getWrongBookStats(userId);
 
   const mastered =
-    (db.prepare(`SELECT COUNT(*) AS c FROM wrong_book WHERE mastery_status = 'mastered'`).get() as { c: number }).c +
+    (db.prepare(`SELECT COUNT(*) AS c FROM wrong_book WHERE user_id = ? AND mastery_status = 'mastered'`).get(userId) as { c: number }).c +
     (db
       .prepare(
         `SELECT COUNT(DISTINCT ar.question_id) AS c FROM answer_records ar
-         WHERE ar.grade_result = 'correct'
-           AND NOT EXISTS (SELECT 1 FROM wrong_book w WHERE w.question_id = ar.question_id)`,
+         JOIN practice_sessions ps ON ps.id = ar.session_id
+         WHERE ps.user_id = ? AND ar.grade_result = 'correct'
+           AND NOT EXISTS (SELECT 1 FROM wrong_book w WHERE w.user_id = ? AND w.question_id = ar.question_id)`,
       )
-      .get() as { c: number }).c;
+      .get(userId, userId) as { c: number }).c;
 
   const effective = (stats.correct || 0) + (stats.incorrect || 0);
 
@@ -65,7 +72,7 @@ export function getDashboard() {
   };
 }
 
-export function getChapterAnalytics() {
+export function getChapterAnalytics(userId: string) {
   const db = getDb();
   const chapters = db.prepare('SELECT * FROM chapters ORDER BY id').all() as Array<{
     id: number;
@@ -83,10 +90,11 @@ export function getChapterAnalytics() {
         .prepare(
           `SELECT COUNT(DISTINCT ar.question_id) AS c
            FROM answer_records ar
+           JOIN practice_sessions ps ON ps.id = ar.session_id
            JOIN questions q ON q.id = ar.question_id
-           WHERE q.course_chapter_id = ?`,
+           WHERE ps.user_id = ? AND q.course_chapter_id = ?`,
         )
-        .get(ch.id) as { c: number }
+        .get(userId, ch.id) as { c: number }
     ).c;
 
     const stats = db
@@ -96,19 +104,20 @@ export function getChapterAnalytics() {
           SUM(CASE WHEN ar.grade_result='incorrect' THEN 1 ELSE 0 END) AS incorrect,
           COUNT(*) AS attempts
          FROM answer_records ar
+         JOIN practice_sessions ps ON ps.id = ar.session_id
          JOIN questions q ON q.id = ar.question_id
-         WHERE q.course_chapter_id = ?`,
+         WHERE ps.user_id = ? AND q.course_chapter_id = ?`,
       )
-      .get(ch.id) as { correct: number; incorrect: number; attempts: number };
+      .get(userId, ch.id) as { correct: number; incorrect: number; attempts: number };
 
     const wrong = (
       db
         .prepare(
           `SELECT COUNT(*) AS c FROM wrong_book w
            JOIN questions q ON q.id = w.question_id
-           WHERE q.course_chapter_id = ? AND w.mastery_status != 'mastered'`,
+           WHERE w.user_id = ? AND q.course_chapter_id = ? AND w.mastery_status != 'mastered'`,
         )
-        .get(ch.id) as { c: number }
+        .get(userId, ch.id) as { c: number }
     ).c;
 
     const effective = (stats.correct || 0) + (stats.incorrect || 0);
@@ -144,7 +153,7 @@ export function getChapterAnalytics() {
   });
 }
 
-export function getTypeAnalytics() {
+export function getTypeAnalytics(userId: string) {
   const types = ['single_choice', 'fill_blank', 'true_false'] as const;
   const db = getDb();
   return types.map((type) => {
@@ -159,10 +168,11 @@ export function getTypeAnalytics() {
           SUM(CASE WHEN ar.grade_result='correct' THEN 1 ELSE 0 END) AS correct,
           SUM(CASE WHEN ar.grade_result='incorrect' THEN 1 ELSE 0 END) AS incorrect
          FROM answer_records ar
+         JOIN practice_sessions ps ON ps.id = ar.session_id
          JOIN questions q ON q.id = ar.question_id
-         WHERE q.question_type = ?`,
+         WHERE ps.user_id = ? AND q.question_type = ?`,
       )
-      .get(type) as { correct: number; incorrect: number };
+      .get(userId, type) as { correct: number; incorrect: number };
     const effective = (stats.correct || 0) + (stats.incorrect || 0);
     return {
       question_type: type,
@@ -175,7 +185,7 @@ export function getTypeAnalytics() {
   });
 }
 
-export function getWeakPoints() {
+export function getWeakPoints(userId: string) {
   const db = getDb();
   const frequent = db
     .prepare(
@@ -184,17 +194,16 @@ export function getWeakPoints() {
               q.correct_answer, substr(COALESCE(w.ai_explanation, ''), 1, 240) AS ai_snippet
        FROM wrong_book w
        JOIN questions q ON q.id = w.question_id
-       WHERE w.mastery_status != 'mastered'
+       WHERE w.user_id = ? AND w.mastery_status != 'mastered'
        ORDER BY w.wrong_count DESC, w.last_wrong_at DESC
        LIMIT 20`,
     )
-    .all();
+    .all(userId);
 
-  const weakChapters = getChapterAnalytics()
+  const weakChapters = getChapterAnalytics(userId)
     .filter((c) => c.status !== '未测试' && c.accuracy !== null && (c.accuracy as number) < 0.7)
     .sort((a, b) => (a.accuracy ?? 1) - (b.accuracy ?? 1));
 
-  // Extract keyword-ish hints from wrong question stems (no fabricated knowledge)
   const keywords = extractKeywords(
     frequent.map((f: any) => String(f.question || '')),
   );
@@ -206,18 +215,18 @@ export function getWeakPoints() {
   };
 }
 
-export function getHistoryTrend(limit = 30) {
+export function getHistoryTrend(userId: string, limit = 30) {
   return getDb()
     .prepare(
       `SELECT id, mode, chapter_id, started_at, finished_at, answered_count,
               correct_count, incorrect_count, duration_ms, status,
               question_ids_json
        FROM practice_sessions
-       WHERE answered_count > 0
+       WHERE user_id = ? AND answered_count > 0
        ORDER BY started_at DESC
        LIMIT ?`,
     )
-    .all(limit)
+    .all(userId, limit)
     .map((row: any) => {
       const total = JSON.parse(row.question_ids_json || '[]').length;
       const effective = row.correct_count + row.incorrect_count;

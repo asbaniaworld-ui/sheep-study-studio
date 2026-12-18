@@ -4,9 +4,9 @@ import { importQuestionBank } from '../services/importBank.js';
 const clearProgress = process.argv.includes('--clear-progress');
 const result = importQuestionBank({ clearProgress });
 if (clearProgress) {
-  console.log('已按 --clear-progress 清空练习与错题记录');
+  console.log('已按 --clear-progress + ALLOW_CLEAR_PROGRESS=1 清空练习与错题记录');
 } else {
-  console.log('已保留既有练习与错题记录（如需清空请加 --clear-progress）');
+  console.log('已保留既有练习与错题记录（清空需：ALLOW_CLEAR_PROGRESS=1 且 --clear-progress）');
 }
 console.log('导入完成');
 console.log(`题目: ${result.questionCount}`);

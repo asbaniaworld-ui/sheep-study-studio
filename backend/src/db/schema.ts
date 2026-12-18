@@ -44,6 +44,7 @@ CREATE INDEX IF NOT EXISTS idx_questions_section ON questions(section_id);
 
 CREATE TABLE IF NOT EXISTS practice_sessions (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
   mode TEXT NOT NULL,
   chapter_id INTEGER,
   question_types_json TEXT NOT NULL DEFAULT '[]',
@@ -80,7 +81,8 @@ CREATE INDEX IF NOT EXISTS idx_answers_session ON answer_records(session_id);
 CREATE INDEX IF NOT EXISTS idx_answers_question ON answer_records(question_id);
 
 CREATE TABLE IF NOT EXISTS wrong_book (
-  question_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
   wrong_count INTEGER NOT NULL DEFAULT 1,
   correct_streak INTEGER NOT NULL DEFAULT 0,
   mastery_status TEXT NOT NULL DEFAULT 'pending_review',
@@ -91,11 +93,13 @@ CREATE TABLE IF NOT EXISTS wrong_book (
   history_json TEXT NOT NULL DEFAULT '[]',
   ai_explanation TEXT,
   ai_explanation_updated_at TEXT,
+  PRIMARY KEY (user_id, question_id),
   FOREIGN KEY(question_id) REFERENCES questions(id)
 );
 
 CREATE TABLE IF NOT EXISTS ai_explanations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT,
   question_id TEXT NOT NULL,
   user_answer TEXT,
   content TEXT NOT NULL,
@@ -106,6 +110,7 @@ CREATE TABLE IF NOT EXISTS ai_explanations (
 
 CREATE TABLE IF NOT EXISTS chat_sessions (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
   title TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -119,6 +124,38 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   citations_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   FOREIGN KEY(session_id) REFERENCES chat_sessions(id)
+);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+-- 背题模式：与做题/错题统计完全独立
+CREATE TABLE IF NOT EXISTS memorize_progress (
+  user_id TEXT NOT NULL,
+  scope_key TEXT NOT NULL,
+  question_id TEXT,
+  position INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, scope_key)
+);
+
+CREATE TABLE IF NOT EXISTS memorize_mastered (
+  user_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  marked_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, question_id)
+);
+
+-- 题目知识点缓存（内容资产，不属于个人进度）
+CREATE TABLE IF NOT EXISTS knowledge_point_cache (
+  question_id TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  content_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS kb_pages (
@@ -149,3 +186,5 @@ CREATE TABLE IF NOT EXISTS kb_chunks (
   UNIQUE(pdf_page, chunk_index)
 );
 `;
+
+// 破坏性迁移 SQL 已移除。用户隔离升级见 migrations.ts（保留既有记录到 sheep）。

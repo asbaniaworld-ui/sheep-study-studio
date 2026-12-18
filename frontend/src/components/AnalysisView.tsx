@@ -1,5 +1,10 @@
-import { Collapse, Spin } from 'antd';
+import { Button, Collapse, Spin, message } from 'antd';
+import { CopyOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
+import { copyText } from '../api';
+import RichMarkdown from './RichMarkdown';
+import PptPageLink from './PptPageLink';
+import AnswerContent, { answerToPlainText, parseStructured } from './AnswerContent';
 
 /** 从模型 Markdown 中拆出简短 / 详细两部分 */
 export function splitAnalysis(content: string): { brief: string; detailed: string; raw: string } {
@@ -67,131 +72,19 @@ function isErrorTag(tag: string) {
   return /张冠李戴|概念混淆|漏项|多答|公式|计算|审题|条件|顺序|选项|其他|易错|注意/.test(tag);
 }
 
-function inlineFormat(text: string): ReactNode[] {
-  const source = autoMarkPlain(text);
-  const nodes: ReactNode[] = [];
-  const re =
-    /(\*\*[^*]+\*\*|`[^`]+`|【[^】]+】|PDF\s*第?\s*\d+\s*页(?:\s*[\/／]\s*幻灯片\s*\d+)?|第\s*\d+\s*页(?:\s*[\/／]\s*幻灯片\s*\d+)?|幻灯片\s*\d+)/gi;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let key = 0;
-  while ((m = re.exec(source))) {
-    if (m.index > last) nodes.push(source.slice(last, m.index));
-    const token = m[0];
-    if (token.startsWith('**')) {
-      const inner = token.slice(2, -2);
-      const isWarn = /错因|易错|注意|误|错误/.test(inner);
-      nodes.push(
-        <mark key={key++} className={`analysis-mark ${isWarn ? 'is-warn' : 'is-key'}`}>
-          {inner}
-        </mark>,
-      );
-    } else if (token.startsWith('`')) {
-      nodes.push(
-        <code key={key++} className="analysis-code">
-          {token.slice(1, -1)}
-        </code>,
-      );
-    } else if (token.startsWith('【')) {
-      const tagText = token.slice(1, -1);
-      nodes.push(
-        <mark key={key++} className={`analysis-mark is-tag ${isErrorTag(tagText) ? 'is-warn-tag' : 'is-ok-tag'}`}>
-          {token}
-        </mark>,
-      );
-    } else {
-      nodes.push(
-        <span key={key++} className="analysis-ppt-chip">
-          {token.replace(/\s+/g, '')}
-        </span>,
-      );
-    }
-    last = m.index + token.length;
-  }
-  if (last < source.length) nodes.push(source.slice(last));
-  return nodes;
-}
-
 function renderBlocks(text: string) {
-  const lines = text.split('\n');
-  const blocks: ReactNode[] = [];
-  let listBuf: { ordered: boolean; items: string[] } | null = null;
-  let key = 0;
-
-  const flushList = () => {
-    if (!listBuf) return;
-    const Tag = listBuf.ordered ? 'ol' : 'ul';
-    blocks.push(
-      <Tag key={key++} className="analysis-list">
-        {listBuf.items.map((item, i) => (
-          <li key={i}>{inlineFormat(item)}</li>
-        ))}
-      </Tag>,
-    );
-    listBuf = null;
-  };
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      flushList();
-      continue;
-    }
-
-    if (/^###\s+/.test(line)) {
-      flushList();
-      blocks.push(
-        <h4 key={key++} className="analysis-h4">
-          {line.replace(/^###\s+/, '')}
-        </h4>,
-      );
-      continue;
-    }
-    if (/^##\s+/.test(line)) {
-      flushList();
-      blocks.push(
-        <h3 key={key++} className="analysis-h3">
-          {line.replace(/^##\s+/, '')}
-        </h3>,
-      );
-      continue;
-    }
-
-    const bullet = line.match(/^[-*•]\s+(.+)$/);
-    const numbered = line.match(/^\d+[.)、]\s*(.+)$/);
-    if (bullet || numbered) {
-      const ordered = !!numbered;
-      const item = (bullet?.[1] || numbered?.[1] || '').trim();
-      if (!listBuf || listBuf.ordered !== ordered) {
-        flushList();
-        listBuf = { ordered, items: [item] };
-      } else {
-        listBuf.items.push(item);
-      }
-      continue;
-    }
-
-    flushList();
-    blocks.push(
-      <p key={key++} className={/^\*\*.+\*\*$/.test(line) ? 'analysis-lead' : undefined}>
-        {inlineFormat(line)}
-      </p>,
-    );
-  }
-  flushList();
-  return blocks;
+  return <RichMarkdown content={autoMarkPlain(text)} />;
 }
 
-function extractPptRefs(text: string): string[] {
-  const refs = new Set<string>();
+function extractPptRefs(text: string): Array<{ page: number; slide: string | null }> {
+  const refs = new Map<number, string | null>();
   const re = /PDF\s*第?\s*(\d+)\s*页(?:\s*[\/／]\s*幻灯片\s*(\d+))?|第\s*(\d+)\s*页(?:\s*[\/／]\s*幻灯片\s*(\d+))?/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    const page = m[1] || m[3];
-    const slide = m[2] || m[4];
-    refs.add(slide ? `PDF第${page}页 / 幻灯片${slide}` : `PDF第${page}页`);
+    const page = Number(m[1] || m[3]);
+    if (!refs.has(page)) refs.set(page, m[2] || m[4] || null);
   }
-  return [...refs];
+  return [...refs].map(([page, slide]) => ({ page, slide }));
 }
 
 function SectionCard(props: { title: string; eyebrow?: string; children: ReactNode; tone?: 'knowledge' | 'ppt' }) {
@@ -211,6 +104,9 @@ export default function AnalysisView(props: {
   loading?: boolean;
   emptyText?: string;
   defaultOpenDetailed?: boolean;
+  /** 传入则显示“重新生成”按钮 */
+  onRegenerate?: () => void;
+  regenerating?: boolean;
 }) {
   const { brief, detailed, raw } = splitAnalysis(props.content || '');
   const sections = splitDetailedSections(detailed);
@@ -229,6 +125,41 @@ export default function AnalysisView(props: {
     return <div className="analysis-view empty">{props.emptyText || '暂无辨析'}</div>;
   }
 
+  const toolbar = (
+    <div className="analysis-toolbar">
+      <Button
+        size="small"
+        type="text"
+        icon={<CopyOutlined />}
+        onClick={async () =>
+          (await copyText(answerToPlainText(raw).replace(/\*\*/g, ''))) ? message.success('已复制') : message.error('复制失败')
+        }
+      >
+        复制
+      </Button>
+      {props.onRegenerate && (
+        <Button
+          size="small"
+          type="text"
+          icon={<ReloadOutlined />}
+          loading={props.regenerating}
+          onClick={props.onRegenerate}
+        >
+          重新生成
+        </Button>
+      )}
+    </div>
+  );
+
+  if (parseStructured(raw)) {
+    return (
+      <div className="analysis-view">
+        <AnswerContent content={raw} />
+        {toolbar}
+      </div>
+    );
+  }
+
   const detailedBody = (
     <div className="analysis-detailed-grid">
       {(sections.knowledge || sections.rest) && (
@@ -241,9 +172,7 @@ export default function AnalysisView(props: {
           {!!pptRefs.length && (
             <div className="analysis-ppt-ref-row">
               {pptRefs.map((ref) => (
-                <span key={ref} className="analysis-ppt-chip solid">
-                  {ref}
-                </span>
+                <PptPageLink key={ref.page} page={ref.page} slide={ref.slide} />
               ))}
             </div>
           )}
@@ -265,9 +194,7 @@ export default function AnalysisView(props: {
         <div className="analysis-brief-top">
           <div className="analysis-label">一眼看懂</div>
           {briefTag && (
-            <span className={`analysis-brief-tag ${isErrorTag(briefTag) ? 'is-warn' : 'is-ok'}`}>
-              {briefTag}
-            </span>
+            <span className={`analysis-brief-tag ${isErrorTag(briefTag) ? 'is-warn' : 'is-ok'}`}>{briefTag}</span>
           )}
         </div>
         <div className="analysis-body">{renderBlocks(briefBody || briefSource)}</div>
@@ -301,6 +228,8 @@ export default function AnalysisView(props: {
           ]}
         />
       )}
+
+      {toolbar}
     </div>
   );
 }

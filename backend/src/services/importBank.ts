@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { getDb, runTransaction, setMeta } from '../db/index.js';
+import { clearAllUserProgress } from '../db/migrations.js';
 import { loadQuestionBank, validateQuestionBank, type ValidationReport } from './validateQuestions.js';
 
 export function importQuestionBank(options?: { clearProgress?: boolean }): {
@@ -16,15 +17,12 @@ export function importQuestionBank(options?: { clearProgress?: boolean }): {
   }
 
   const db = getDb();
-  // 默认保留做题记录；仅显式 clearProgress: true 时清空
+  // 默认保留做题记录；清空需 clearProgress + 环境变量 ALLOW_CLEAR_PROGRESS=1
   const clearProgress = options?.clearProgress === true;
 
   runTransaction(() => {
     if (clearProgress) {
-      db.prepare('DELETE FROM answer_records').run();
-      db.prepare('DELETE FROM wrong_book').run();
-      db.prepare('DELETE FROM ai_explanations').run();
-      db.prepare('DELETE FROM practice_sessions').run();
+      clearAllUserProgress(db);
     }
     db.prepare('DELETE FROM questions').run();
     db.prepare('DELETE FROM chapters').run();

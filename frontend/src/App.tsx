@@ -1,14 +1,17 @@
-import { useMemo } from 'react';
-import { Grid } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, Grid, Spin } from 'antd';
 import { HomeOutlined, MessageOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { api } from './api';
 import HomePage from './pages/HomePage';
 import ChaptersPage from './pages/ChaptersPage';
 import RandomPage from './pages/RandomPage';
+import MemorizePage from './pages/MemorizePage';
 import PracticePage from './pages/PracticePage';
 import ReportPage from './pages/ReportPage';
 import WrongBookPage from './pages/WrongBookPage';
 import AiChatPage from './pages/AiChatPage';
+import LoginPage from './pages/LoginPage';
 
 const { useBreakpoint } = Grid;
 
@@ -23,6 +26,29 @@ export default function App() {
   const navigate = useNavigate();
   const screens = useBreakpoint();
   const isMobile = !screens.md;
+  const [user, setUser] = useState<any>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  const isLogin = location.pathname.startsWith('/login');
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .me()
+      .then((res) => {
+        if (cancelled) return;
+        setUser(res.authenticated ? res.user : null);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setUser(null);
+        setAuthChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname]);
 
   const selected =
     NAV.find((i) => (i.key === '/' ? location.pathname === '/' : location.pathname.startsWith(i.key)))?.key || '/';
@@ -31,6 +57,40 @@ export default function App() {
     () => isMobile && (location.pathname.startsWith('/practice/') || location.pathname.startsWith('/report/')),
     [isMobile, location.pathname],
   );
+
+  async function logout() {
+    try {
+      await api.logout();
+    } finally {
+      setUser(null);
+      navigate('/login', { replace: true });
+    }
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="auth-boot">
+        <Spin size="large" />
+      </div>
+    );
+  }
+
+  if (!user && !isLogin) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (user && isLogin) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (isLogin) {
+    return (
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
 
   return (
     <div className={`app-shell ${isMobile ? 'is-mobile' : 'is-desktop'} ${hideBottomNav ? 'focus-mode' : ''}`}>
@@ -49,6 +109,13 @@ export default function App() {
               </Link>
             ))}
           </nav>
+          <div className="sidebar-user">
+            <div className="sidebar-user-name">{user?.display_name || user?.username}</div>
+            <div className="sidebar-user-purpose">{user?.purpose}</div>
+            <Button size="small" onClick={logout}>
+              切换账号
+            </Button>
+          </div>
         </aside>
       )}
 
@@ -58,6 +125,9 @@ export default function App() {
             <div className="brand-kicker">Sheep Study Studio</div>
             <div className="mobile-brand-title">材料科学研究方法</div>
           </div>
+          <button type="button" className="mobile-user-chip" onClick={logout}>
+            {user?.display_name || user?.username}
+          </button>
         </header>
       )}
 
@@ -66,10 +136,12 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/chapters" element={<ChaptersPage />} />
           <Route path="/random" element={<RandomPage />} />
+          <Route path="/memorize" element={<MemorizePage />} />
           <Route path="/practice/:sessionId" element={<PracticePage />} />
           <Route path="/report/:sessionId" element={<ReportPage />} />
           <Route path="/wrong-book" element={<WrongBookPage />} />
           <Route path="/ai" element={<AiChatPage />} />
+          <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="/analytics" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

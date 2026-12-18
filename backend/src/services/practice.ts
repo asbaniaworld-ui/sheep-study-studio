@@ -19,14 +19,15 @@ function shuffleIds(ids: string[]): string[] {
 }
 
 export function createChapterSession(input: {
+  userId: string;
   chapterId: number | 'supplemental';
   types?: QuestionType[];
   shuffleOptions?: boolean;
 }) {
   const filter: QuestionFilter =
     input.chapterId === 'supplemental'
-      ? { onlySupplemental: true, types: input.types }
-      : { chapterIds: [input.chapterId], types: input.types };
+      ? { userId: input.userId, onlySupplemental: true, types: input.types }
+      : { userId: input.userId, chapterIds: [input.chapterId], types: input.types };
 
   const ids = queryQuestionIds(filter);
   if (!ids.length) {
@@ -34,6 +35,7 @@ export function createChapterSession(input: {
   }
 
   return createSession({
+    userId: input.userId,
     mode: 'chapter',
     chapterId: input.chapterId === 'supplemental' ? null : input.chapterId,
     questionIds: ids,
@@ -47,49 +49,52 @@ export function createChapterSession(input: {
 }
 
 /** 按第1～13章顺序 + 附录，一气呵成刷完全部客观题 */
-export function createFullCourseSession(input?: {
+export function createFullCourseSession(input: {
+  userId: string;
   types?: QuestionType[];
   shuffleOptions?: boolean;
   resume?: boolean;
 }) {
-  if (input?.resume !== false) {
+  if (input.resume !== false) {
     const existing = getDb()
       .prepare(
         `SELECT id FROM practice_sessions
-         WHERE mode = 'chapter' AND status = 'in_progress'
+         WHERE user_id = ? AND mode = 'chapter' AND status = 'in_progress'
            AND json_extract(config_json, '$.full_course') = 1
          ORDER BY updated_at DESC LIMIT 1`,
       )
-      .get() as { id: string } | undefined;
-    if (existing) return getSessionDetail(existing.id);
+      .get(input.userId) as { id: string } | undefined;
+    if (existing) return getSessionDetail(existing.id, input.userId);
   }
 
   const ids: string[] = [];
   for (let chapterId = 1; chapterId <= 13; chapterId++) {
-    ids.push(...queryQuestionIds({ chapterIds: [chapterId], types: input?.types }));
+    ids.push(...queryQuestionIds({ userId: input.userId, chapterIds: [chapterId], types: input.types }));
   }
-  ids.push(...queryQuestionIds({ onlySupplemental: true, types: input?.types }));
+  ids.push(...queryQuestionIds({ userId: input.userId, onlySupplemental: true, types: input.types }));
 
   if (!ids.length) {
     throw Object.assign(new Error('题库中没有可练习题目'), { status: 400 });
   }
 
   return createSession({
+    userId: input.userId,
     mode: 'chapter',
     chapterId: null,
     questionIds: ids,
     config: {
       full_course: true,
       chapter_id: 'full_course',
-      types: input?.types || [],
-      shuffle_options: input?.shuffleOptions !== false,
+      types: input.types || [],
+      shuffle_options: input.shuffleOptions !== false,
       include_supplemental: true,
     },
-    types: input?.types || [],
+    types: input.types || [],
   });
 }
 
 export function createRandomSession(input: {
+  userId: string;
   count?: number | 'all';
   chapterIds?: number[];
   includeSupplemental?: boolean;
@@ -101,6 +106,7 @@ export function createRandomSession(input: {
   shuffleOptions?: boolean;
 }) {
   const pool = queryQuestionIds({
+    userId: input.userId,
     chapterIds: input.chapterIds,
     includeSupplemental: input.includeSupplemental,
     onlySupplemental: input.onlySupplemental,
@@ -127,6 +133,7 @@ export function createRandomSession(input: {
   }
 
   return createSession({
+    userId: input.userId,
     mode: input.onlyWrong ? 'wrongbook' : 'random',
     chapterId: null,
     questionIds: selected,
@@ -146,6 +153,7 @@ export function createRandomSession(input: {
 }
 
 function createSession(params: {
+  userId: string;
   mode: PracticeMode;
   chapterId: number | null;
   questionIds: string[];
@@ -157,12 +165,13 @@ function createSession(params: {
   getDb()
     .prepare(
       `INSERT INTO practice_sessions(
-        id, mode, chapter_id, question_types_json, config_json, question_ids_json,
+        id, user_id, mode, chapter_id, question_types_json, config_json, question_ids_json,
         current_index, status, started_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 0, 'in_progress', ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'in_progress', ?, ?)`,
     )
     .run(
       id,
+      params.userId,
       params.mode,
       params.chapterId,
       JSON.stringify(params.types),
@@ -172,19 +181,23 @@ function createSession(params: {
       ts,
     );
 
-  return getSessionDetail(id);
+  return getSessionDetail(id, params.userId);
 }
 
-export function getSessionRow(sessionId: string) {
-  const row = getDb().prepare('SELECT * FROM practice_sessions WHERE id = ?').get(sessionId) as
-    | Record<string, unknown>
-    | undefined;
+export function getSessionRow(sessionId: string, userId?: string) {
+  const row = userId
+    ? (getDb()
+        .prepare('SELECT * FROM practice_sessions WHERE id = ? AND user_id = ?')
+        .get(sessionId, userId) as Record<string, unknown> | undefined)
+    : (getDb().prepare('SELECT * FROM practice_sessions WHERE id = ?').get(sessionId) as
+        | Record<string, unknown>
+        | undefined);
   if (!row) throw Object.assign(new Error('练习会话不存在'), { status: 404 });
   return row;
 }
 
-export function getSessionDetail(sessionId: string) {
-  const row = getSessionRow(sessionId);
+export function getSessionDetail(sessionId: string, userId?: string) {
+  const row = getSessionRow(sessionId, userId);
   const questionIds = JSON.parse(String(row.question_ids_json || '[]')) as string[];
   const answers = getDb()
     .prepare('SELECT * FROM answer_records WHERE session_id = ? ORDER BY id ASC')
@@ -319,25 +332,26 @@ function prepareQuestionForSession(sessionId: string, questionId: string, sessio
   };
 }
 
-export function navigateSession(sessionId: string, index: number) {
-  const row = getSessionRow(sessionId);
+export function navigateSession(sessionId: string, index: number, userId: string) {
+  const row = getSessionRow(sessionId, userId);
   const questionIds = JSON.parse(String(row.question_ids_json || '[]')) as string[];
   if (index < 0 || index >= questionIds.length) {
     throw Object.assign(new Error('题目索引越界'), { status: 400 });
   }
   getDb()
-    .prepare('UPDATE practice_sessions SET current_index = ?, updated_at = ? WHERE id = ?')
-    .run(index, nowIso(), sessionId);
-  return getSessionDetail(sessionId);
+    .prepare('UPDATE practice_sessions SET current_index = ?, updated_at = ? WHERE id = ? AND user_id = ?')
+    .run(index, nowIso(), sessionId, userId);
+  return getSessionDetail(sessionId, userId);
 }
 
 export function submitAnswer(input: {
+  userId: string;
   sessionId: string;
   questionId: string;
   userAnswer: string | string[] | boolean;
   timeSpentMs?: number;
 }) {
-  const row = getSessionRow(input.sessionId);
+  const row = getSessionRow(input.sessionId, input.userId);
   if (row.status === 'finished') {
     throw Object.assign(new Error('练习已结束'), { status: 400 });
   }
@@ -392,12 +406,18 @@ export function submitAnswer(input: {
 
   if (graded.result === 'incorrect') {
     upsertWrongBook({
+      userId: input.userId,
       questionId: input.questionId,
       userAnswer: graded.normalized_user_answer,
       sessionId: input.sessionId,
     });
   } else if (graded.result === 'correct') {
-    recordWrongBookCorrect(input.questionId, graded.normalized_user_answer, input.sessionId);
+    recordWrongBookCorrect(
+      input.userId,
+      input.questionId,
+      graded.normalized_user_answer,
+      input.sessionId,
+    );
   }
 
   // update session counters
@@ -444,23 +464,23 @@ export function submitAnswer(input: {
       shuffledOptions: optionState?.options as Array<{ key: string; text: string }> | undefined,
     }),
     should_trigger_ai: graded.result === 'incorrect',
-    session: getSessionDetail(input.sessionId),
+    session: getSessionDetail(input.sessionId, input.userId),
   };
 }
 
-export function finishSession(sessionId: string) {
-  const row = getSessionRow(sessionId);
+export function finishSession(sessionId: string, userId: string) {
+  getSessionRow(sessionId, userId);
   const ts = nowIso();
   getDb()
     .prepare(
-      `UPDATE practice_sessions SET status = 'finished', finished_at = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE practice_sessions SET status = 'finished', finished_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
     )
-    .run(ts, ts, sessionId);
-  return getSessionReport(sessionId);
+    .run(ts, ts, sessionId, userId);
+  return getSessionReport(sessionId, userId);
 }
 
-export function getSessionReport(sessionId: string) {
-  const detail = getSessionDetail(sessionId);
+export function getSessionReport(sessionId: string, userId: string) {
+  const detail = getSessionDetail(sessionId, userId);
   const answers = getDb()
     .prepare(
       `SELECT ar.*, q.question_type, q.course_chapter_id, q.course_chapter_title, q.question
@@ -546,16 +566,17 @@ export function getSessionReport(sessionId: string) {
   };
 }
 
-export function listRecentSessions(limit = 10) {
+export function listRecentSessions(userId: string, limit = 10) {
   return getDb()
     .prepare(
       `SELECT id, mode, chapter_id, status, started_at, finished_at, answered_count,
               correct_count, incorrect_count, duration_ms, question_ids_json
        FROM practice_sessions
+       WHERE user_id = ?
        ORDER BY started_at DESC
        LIMIT ?`,
     )
-    .all(limit)
+    .all(userId, limit)
     .map((row: any) => ({
       ...row,
       total: JSON.parse(row.question_ids_json || '[]').length,
@@ -567,17 +588,19 @@ export function listRecentSessions(limit = 10) {
     }));
 }
 
-export function resumeLatestChapterSession(chapterId: number | 'supplemental') {
+export function resumeLatestChapterSession(userId: string, chapterId: number | 'supplemental') {
   const row = getDb()
     .prepare(
       `SELECT id FROM practice_sessions
-       WHERE mode = 'chapter' AND status = 'in_progress'
+       WHERE user_id = ? AND mode = 'chapter' AND status = 'in_progress'
          AND (
            (? = 'supplemental' AND json_extract(config_json, '$.chapter_id') = 'supplemental')
            OR (chapter_id = ?)
          )
        ORDER BY updated_at DESC LIMIT 1`,
     )
-    .get(String(chapterId), chapterId === 'supplemental' ? null : chapterId) as { id: string } | undefined;
-  return row ? getSessionDetail(row.id) : null;
+    .get(userId, String(chapterId), chapterId === 'supplemental' ? null : chapterId) as
+    | { id: string }
+    | undefined;
+  return row ? getSessionDetail(row.id, userId) : null;
 }

@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Drawer, Grid, Input, Spin, message } from 'antd';
 import {
+  CopyOutlined,
   DeleteOutlined,
   MenuOutlined,
   PlusOutlined,
+  ReloadOutlined,
   SendOutlined,
 } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { api } from '../api';
+import { api, copyText, friendlyAiError } from '../api';
+import AnswerContent, { answerToPlainText } from '../components/AnswerContent';
 
 const { useBreakpoint } = Grid;
 
@@ -114,8 +117,38 @@ export default function AiChatPage() {
       setMessages((m) => [...m, { role: 'assistant', content: res.content, citations: res.citations }]);
       await refreshSessions();
     } catch (e: any) {
-      message.error(e.message || 'AI 答疑暂时不可用');
-      setMessages((m) => [...m, { role: 'assistant', content: `AI 答疑暂时不可用：${e.message}` }]);
+      if (e?.status !== 401) {
+        setMessages((m) => [...m, { role: 'error', content: friendlyAiError(e), retryText: userMsg }]);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** 失败后重试：用户问题已入库时走重新生成，否则重新发送 */
+  const retry = async () => {
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== 'error' || loading) return;
+    setMessages((m) => m.slice(0, -1));
+    if (sessionId) {
+      await regenerate({ dropLast: false });
+    } else {
+      setMessages((m) => m.slice(0, -1));
+      await send(last.retryText);
+    }
+  };
+
+  const regenerate = async (opts?: { dropLast?: boolean }) => {
+    if (!sessionId || loading) return;
+    if (opts?.dropLast !== false) {
+      setMessages((m) => (m[m.length - 1]?.role === 'assistant' ? m.slice(0, -1) : m));
+    }
+    setLoading(true);
+    try {
+      const res = await api.regenerateChat(sessionId);
+      setMessages((m) => [...m, { role: 'assistant', content: res.content, citations: res.citations }]);
+    } catch (e: any) {
+      if (e?.status !== 401) setMessages((m) => [...m, { role: 'error', content: friendlyAiError(e) }]);
     } finally {
       setLoading(false);
     }
@@ -203,25 +236,63 @@ export default function AiChatPage() {
               </div>
             </div>
           ) : (
-            messages.map((m, idx) => (
-              <div key={idx} className={`llm-row ${m.role}`}>
-                <div className="llm-avatar">{m.role === 'user' ? '我' : 'AI'}</div>
-                <div className="llm-bubble">
-                  <div className="llm-bubble-text">{m.content}</div>
-                  {!!m.citations?.length && (
-                    <div className="citations">
-                      参考课件：
-                      {m.citations
-                        .map(
-                          (c: any) =>
-                            `PDF第${c.pdf_page}页${c.slide_number ? `/幻灯片${c.slide_number}` : ''}`,
-                        )
-                        .join('；')}
+            messages.map((m, idx) => {
+              const isLast = idx === messages.length - 1;
+              if (m.role === 'error') {
+                return (
+                  <div key={idx} className="llm-row assistant">
+                    <div className="llm-avatar">AI</div>
+                    <div className="llm-bubble llm-bubble-error">
+                      <div>{m.content}</div>
+                      {isLast && (
+                        <Button size="small" icon={<ReloadOutlined />} onClick={retry} disabled={loading}>
+                          重试
+                        </Button>
+                      )}
                     </div>
-                  )}
+                  </div>
+                );
+              }
+              return (
+                <div key={idx} className={`llm-row ${m.role}`}>
+                  <div className="llm-avatar">{m.role === 'user' ? '我' : 'AI'}</div>
+                  <div className="llm-bubble">
+                    {m.role === 'user' ? (
+                      <div className="llm-bubble-text">{m.content}</div>
+                    ) : (
+                      <>
+                        <AnswerContent content={m.content} citations={m.citations} />
+                        <div className="llm-actions">
+                          <Button
+                            size="small"
+                            type="text"
+                            icon={<CopyOutlined />}
+                            onClick={async () =>
+                              (await copyText(answerToPlainText(m.content)))
+                                ? message.success('已复制')
+                                : message.error('复制失败')
+                            }
+                          >
+                            复制
+                          </Button>
+                          {isLast && sessionId && (
+                            <Button
+                              size="small"
+                              type="text"
+                              icon={<ReloadOutlined />}
+                              onClick={() => regenerate()}
+                              disabled={loading}
+                            >
+                              重新生成
+                            </Button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
           {loading && (
             <div className="llm-row assistant">

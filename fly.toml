@@ -1,0 +1,33 @@
+# Fly.io 部署：手机随时访问，学习记录落在持久卷
+app = "sheep-study-studio"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  HOST = "0.0.0.0"
+  PORT = "8787"
+  DATABASE_PATH = "/data/sheep_study.db"
+  KB_INDEX_DIR = "/data/kb"
+  QUESTIONS_JSON_PATH = "./data/questions.json"
+  PPT_PDF_PATH = "./data/材料科学研究方法合集.pdf"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1
+
+# 持久卷：SQLite 学习记录在此，redeploy 不会丢 sheep/lion 数据
+[mounts]
+  source = "sheep_data"
+  destination = "/data"

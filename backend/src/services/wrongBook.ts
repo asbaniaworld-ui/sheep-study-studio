@@ -4,13 +4,16 @@ import type { MasteryStatus } from '../types.js';
 const MASTERY_STREAK = 2;
 
 export function upsertWrongBook(params: {
+  userId: string;
   questionId: string;
   userAnswer: string;
   sessionId: string;
 }): void {
   const db = getDb();
   const now = new Date().toISOString();
-  const existing = db.prepare('SELECT * FROM wrong_book WHERE question_id = ?').get(params.questionId) as
+  const existing = db
+    .prepare('SELECT * FROM wrong_book WHERE user_id = ? AND question_id = ?')
+    .get(params.userId, params.questionId) as
     | {
         history_json: string;
         wrong_count: number;
@@ -27,10 +30,10 @@ export function upsertWrongBook(params: {
   if (!existing) {
     db.prepare(
       `INSERT INTO wrong_book(
-        question_id, wrong_count, correct_streak, mastery_status,
+        user_id, question_id, wrong_count, correct_streak, mastery_status,
         first_wrong_at, last_wrong_at, last_practiced_at, last_user_answer, history_json
-      ) VALUES (?, 1, 0, 'pending_review', ?, ?, ?, ?, ?)`,
-    ).run(params.questionId, now, now, now, params.userAnswer, JSON.stringify([entry]));
+      ) VALUES (?, ?, 1, 0, 'pending_review', ?, ?, ?, ?, ?)`,
+    ).run(params.userId, params.questionId, now, now, now, params.userAnswer, JSON.stringify([entry]));
     return;
   }
 
@@ -45,14 +48,21 @@ export function upsertWrongBook(params: {
       last_practiced_at = ?,
       last_user_answer = ?,
       history_json = ?
-     WHERE question_id = ?`,
-  ).run(now, now, params.userAnswer, JSON.stringify(history), params.questionId);
+     WHERE user_id = ? AND question_id = ?`,
+  ).run(now, now, params.userAnswer, JSON.stringify(history), params.userId, params.questionId);
 }
 
-export function recordWrongBookCorrect(questionId: string, userAnswer: string, sessionId: string): void {
+export function recordWrongBookCorrect(
+  userId: string,
+  questionId: string,
+  userAnswer: string,
+  sessionId: string,
+): void {
   const db = getDb();
   const now = new Date().toISOString();
-  const existing = db.prepare('SELECT * FROM wrong_book WHERE question_id = ?').get(questionId) as
+  const existing = db
+    .prepare('SELECT * FROM wrong_book WHERE user_id = ? AND question_id = ?')
+    .get(userId, questionId) as
     | {
         history_json: string;
         correct_streak: number;
@@ -74,31 +84,36 @@ export function recordWrongBookCorrect(questionId: string, userAnswer: string, s
       last_practiced_at = ?,
       last_user_answer = ?,
       history_json = ?
-     WHERE question_id = ?`,
-  ).run(streak, mastery, now, userAnswer, JSON.stringify(history), questionId);
+     WHERE user_id = ? AND question_id = ?`,
+  ).run(streak, mastery, now, userAnswer, JSON.stringify(history), userId, questionId);
 }
 
 export function saveAiExplanation(
+  userId: string,
   questionId: string,
   content: string,
   options?: { userAnswer?: string; citations?: unknown[]; onlyIfInWrongBook?: boolean },
 ): void {
   const now = new Date().toISOString();
   const db = getDb();
-  const inWrongBook = db.prepare('SELECT question_id FROM wrong_book WHERE question_id = ?').get(questionId);
+  const inWrongBook = db
+    .prepare('SELECT question_id FROM wrong_book WHERE user_id = ? AND question_id = ?')
+    .get(userId, questionId);
 
   if (inWrongBook || !options?.onlyIfInWrongBook) {
     if (inWrongBook) {
       db.prepare(
-        `UPDATE wrong_book SET ai_explanation = ?, ai_explanation_updated_at = ? WHERE question_id = ?`,
-      ).run(content, now, questionId);
+        `UPDATE wrong_book SET ai_explanation = ?, ai_explanation_updated_at = ?
+         WHERE user_id = ? AND question_id = ?`,
+      ).run(content, now, userId, questionId);
     }
   }
 
   db.prepare(
-    `INSERT INTO ai_explanations(question_id, user_answer, content, citations_json, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO ai_explanations(user_id, question_id, user_answer, content, citations_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(
+    userId,
     questionId,
     options?.userAnswer || '',
     content,
@@ -107,24 +122,27 @@ export function saveAiExplanation(
   );
 }
 
-export function getLatestExplanation(questionId: string): {
+export function getLatestExplanation(
+  userId: string,
+  questionId: string,
+): {
   content: string;
   citations: unknown[];
   source: 'wrong_book' | 'ai_explanations';
 } | null {
   const db = getDb();
   const wrong = db
-    .prepare('SELECT ai_explanation FROM wrong_book WHERE question_id = ?')
-    .get(questionId) as { ai_explanation?: string } | undefined;
+    .prepare('SELECT ai_explanation FROM wrong_book WHERE user_id = ? AND question_id = ?')
+    .get(userId, questionId) as { ai_explanation?: string } | undefined;
   if (wrong?.ai_explanation) {
     return { content: wrong.ai_explanation, citations: [], source: 'wrong_book' };
   }
   const latest = db
     .prepare(
       `SELECT content, citations_json FROM ai_explanations
-       WHERE question_id = ? ORDER BY id DESC LIMIT 1`,
+       WHERE user_id = ? AND question_id = ? ORDER BY id DESC LIMIT 1`,
     )
-    .get(questionId) as { content: string; citations_json: string } | undefined;
+    .get(userId, questionId) as { content: string; citations_json: string } | undefined;
   if (latest?.content) {
     return {
       content: latest.content,
@@ -135,15 +153,18 @@ export function getLatestExplanation(questionId: string): {
   return null;
 }
 
-export function listWrongBook(filters: {
-  chapterId?: number;
-  questionType?: string;
-  masteryStatus?: string;
-  minWrongCount?: number;
-  sort?: 'recent' | 'count';
-}) {
-  const where: string[] = [];
-  const params: unknown[] = [];
+export function listWrongBook(
+  userId: string,
+  filters: {
+    chapterId?: number;
+    questionType?: string;
+    masteryStatus?: string;
+    minWrongCount?: number;
+    sort?: 'recent' | 'count';
+  },
+) {
+  const where: string[] = ['w.user_id = ?'];
+  const params: Array<string | number | null> = [userId];
 
   if (filters.chapterId != null) {
     where.push('q.course_chapter_id = ?');
@@ -171,19 +192,21 @@ export function listWrongBook(filters: {
               q.correct_answer, q.correct_option_key, q.answer_status, q.auto_grade, q.options_json
        FROM wrong_book w
        JOIN questions q ON q.id = w.question_id
-       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       WHERE ${where.join(' AND ')}
        ORDER BY ${order}`,
     )
     .all(...params);
 }
 
-export function getWrongBookStats() {
+export function getWrongBookStats(userId: string) {
   const rows = getDb()
     .prepare(
-      `SELECT mastery_status, COUNT(*) AS c FROM wrong_book GROUP BY mastery_status`,
+      `SELECT mastery_status, COUNT(*) AS c FROM wrong_book WHERE user_id = ? GROUP BY mastery_status`,
     )
-    .all() as Array<{ mastery_status: string; c: number }>;
-  const total = getDb().prepare('SELECT COUNT(*) AS c FROM wrong_book').get() as { c: number };
+    .all(userId) as Array<{ mastery_status: string; c: number }>;
+  const total = getDb()
+    .prepare('SELECT COUNT(*) AS c FROM wrong_book WHERE user_id = ?')
+    .get(userId) as { c: number };
   return {
     total: total.c,
     by_status: Object.fromEntries(rows.map((r) => [r.mastery_status, r.c])),

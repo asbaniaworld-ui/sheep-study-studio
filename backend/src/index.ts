@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config, ensureDataDirs, PROJECT_ROOT } from './config.js';
 import { getDb, getMeta } from './db/index.js';
+import { attachUser, requireAuth } from './middleware/auth.js';
+import { warnMissingAccountPasswords } from './auth/accounts.js';
 import { apiRouter } from './routes/index.js';
 import { loadQuestionBank, validateQuestionBank } from './services/validateQuestions.js';
 import { buildKnowledgeBase, getKbStatus } from './services/knowledgeBase.js';
@@ -16,7 +18,8 @@ async function bootstrap() {
   if (questionCount === 0) {
     console.log('[bootstrap] 数据库无题目，开始自动导入...');
     const { importQuestionBank } = await import('./services/importBank.js');
-    const result = importQuestionBank({ clearProgress: true });
+    // 仅在题库为空时导入；绝不因启动/升级清空 sheep/lion 学习记录
+    const result = importQuestionBank({ clearProgress: false });
     console.log(`[bootstrap] 已导入 ${result.questionCount} 道题`);
   } else {
     console.log(`[bootstrap] 已有题目 ${questionCount} 道`);
@@ -48,10 +51,15 @@ async function bootstrap() {
   }
 
   const app = express();
-  app.use(cors());
+  app.use(
+    cors({
+      origin: true,
+      credentials: true,
+    }),
+  );
   app.use(express.json({ limit: '2mb' }));
 
-  app.use('/api', apiRouter);
+  app.use('/api', attachUser, requireAuth, apiRouter);
 
   // 生产环境可托管前端构建产物
   const frontendDist = path.join(PROJECT_ROOT, 'frontend', 'dist');
@@ -77,6 +85,7 @@ async function bootstrap() {
     console.log(`Sheep Study Studio API 运行于 http://${config.host}:${config.port}`);
     console.log(`课程: ${getMeta('course_name') || '未导入'}`);
     console.log(`DeepSeek: ${config.deepseek.apiKey ? '已配置' : '未配置'}`);
+    warnMissingAccountPasswords();
   });
 }
 

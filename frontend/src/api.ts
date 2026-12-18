@@ -2,6 +2,7 @@ const BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
     ...options,
   });
@@ -15,6 +16,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     err.status = res.status;
     err.available = data.available;
     err.code = data.code;
+    if (res.status === 401 && !path.includes('/auth/')) {
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        window.location.assign('/login');
+      }
+    }
     throw err;
   }
   return data as T;
@@ -22,6 +28,14 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<any>('/api/health'),
+  authAccounts: () => request<any>('/api/auth/accounts'),
+  me: () => request<{ authenticated: boolean; user: any }>('/api/auth/me'),
+  login: (username: string, password: string) =>
+    request<any>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => request<any>('/api/auth/logout', { method: 'POST', body: '{}' }),
   dashboard: () => request<any>('/api/dashboard'),
   chapters: () => request<any>('/api/chapters'),
   analytics: () => request<any>('/api/analytics'),
@@ -60,6 +74,18 @@ export const api = {
   chatSession: (id: string) => request<any>(`/api/ai/chat/sessions/${id}`),
   deleteChatSession: (id: string) =>
     request<any>(`/api/ai/chat/sessions/${id}`, { method: 'DELETE' }),
+  regenerateChat: (sessionId: string) =>
+    request<any>(`/api/ai/chat/sessions/${sessionId}/regenerate`, { method: 'POST', body: '{}' }),
+  memorizeQuestions: (chapter: string, type: string) =>
+    request<any>(`/api/memorize/questions?chapter=${encodeURIComponent(chapter)}&type=${encodeURIComponent(type)}`),
+  memorizeState: () => request<any>('/api/memorize/state'),
+  saveMemorizeState: (body: { chapter: string; type: string; question_id: string | null; position: number }) =>
+    request<any>('/api/memorize/state', { method: 'PUT', body: JSON.stringify(body) }),
+  setMemorizeMastered: (question_id: string, mastered: boolean) =>
+    request<any>('/api/memorize/mastered', { method: 'POST', body: JSON.stringify({ question_id, mastered }) }),
+  knowledgePoint: (questionId: string, refresh = false) =>
+    request<any>(`/api/memorize/knowledge/${questionId}${refresh ? '?refresh=1' : ''}`),
+  kbPage: (page: number) => request<any>(`/api/kb/page/${page}`),
   kbStatus: () => request<any>('/api/kb/status'),
   kbBuild: (force = false) =>
     request<any>('/api/kb/build', { method: 'POST', body: JSON.stringify({ force }) }),
@@ -76,6 +102,35 @@ export const masteryLabel: Record<string, string> = {
   reviewing: '复习中',
   mastered: '已掌握',
 };
+
+/** 把网络/接口错误转成学生能看懂的提示，不暴露内部细节 */
+export function friendlyAiError(e: any): string {
+  const msg = String(e?.message || '');
+  const status = e?.status;
+  if (e?.code === 'NO_API_KEY' || /未配置/.test(msg)) return 'AI 服务暂未配置，请稍后再试。';
+  if (e?.code === 'TIMEOUT' || status === 504 || /超时/.test(msg)) return 'AI 回答超时了，请点击“重试”。';
+  if (status === 402 || /余额|balance/i.test(msg)) return 'AI 服务额度不足，请联系管理员。';
+  if (status === 429) return '请求太频繁，请稍等几秒再试。';
+  if (e instanceof TypeError || /Failed to fetch|NetworkError/i.test(msg)) return '网络连接不稳定，请检查网络后重试。';
+  return 'AI 暂时无法回答，请稍后重试。';
+}
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  }
+}
 
 export function formatPercent(v: number | null | undefined) {
   if (v == null || Number.isNaN(v)) return '—';

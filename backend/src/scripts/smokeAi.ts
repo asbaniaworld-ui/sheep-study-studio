@@ -8,6 +8,7 @@ console.log(
 );
 
 const explain = await generateWrongExplanation({
+  userId: 'sheep',
   questionId: 'Q025',
   userAnswer: 'A',
   force: true,
@@ -15,6 +16,7 @@ const explain = await generateWrongExplanation({
 console.log('explain citations', explain.citations?.length, 'content bytes', explain.content.length);
 
 const chat = await chatWithPpt({
+  userId: 'sheep',
   message: '布拉格方程是什么？请依据老师PPT简要说明，并给出PDF页码。',
   chapterId: 3,
 });

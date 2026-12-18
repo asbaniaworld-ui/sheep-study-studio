@@ -15,9 +15,12 @@ function resolvePath(value: string | undefined, fallback: string): string {
   return path.isAbsolute(raw) ? raw : path.resolve(PROJECT_ROOT, raw);
 }
 
+const isProd = process.env.NODE_ENV === 'production';
+
 export const config = {
   port: Number(process.env.PORT || 8787),
-  host: process.env.HOST || '127.0.0.1',
+  // 生产默认对外监听，方便云端 / 手机访问；本地开发仍默认本机
+  host: process.env.HOST || (isProd ? '0.0.0.0' : '127.0.0.1'),
   questionsJsonPath: resolvePath(process.env.QUESTIONS_JSON_PATH, './data/questions.json'),
   pptPdfPath: resolvePath(process.env.PPT_PDF_PATH, './data/材料科学研究方法合集.pdf'),
   databasePath: resolvePath(process.env.DATABASE_PATH, './backend/data/sheep_study.db'),

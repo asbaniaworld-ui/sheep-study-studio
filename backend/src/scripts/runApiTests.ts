@@ -29,6 +29,7 @@ async function main() {
   check('第13章可为 0', (validation.summary.chapter_counts['13'] || 0) === 0);
   check('Q162/Q163 不自动判分', validation.summary.auto_grade_false.includes('Q162') && validation.summary.auto_grade_false.includes('Q163'));
 
+  process.env.ALLOW_CLEAR_PROGRESS = '1';
   importQuestionBank({ clearProgress: true });
   const dbCount = (getDb().prepare('SELECT COUNT(*) AS c FROM questions').get() as { c: number }).c;
   check('数据库导入 234', dbCount === 234);
@@ -54,12 +55,13 @@ async function main() {
   check('Q162 待核对', gradeAnswer({ question: q162, userAnswer: '任意' }).result === 'needs_review');
 
   // chapter practice
-  const chapterSession = createChapterSession({ chapterId: 2, types: ['true_false'] });
+  const chapterSession = createChapterSession({ userId: 'sheep', chapterId: 2, types: ['true_false'] });
   check('章节练习创建', chapterSession.total > 0, String(chapterSession.total));
   const qid = chapterSession.question_ids[0];
   const q = getQuestionById(qid)!;
   const ans = q.correct_option_key || q.correct_answer;
   const sub = submitAnswer({
+    userId: 'sheep',
     sessionId: String(chapterSession.id),
     questionId: qid,
     userAnswer: q.question_type === 'true_false' ? (ans.includes('√') || ans === '正确' ? '正确' : '错误') : ans,
@@ -67,31 +69,39 @@ async function main() {
   check('提交答案', !!sub.grade.result);
 
   // random uniqueness
-  const random = createRandomSession({ count: 20, types: ['single_choice'] });
+  const random = createRandomSession({ userId: 'sheep', count: 20, types: ['single_choice'] });
   check('随机抽题数量', random.total === 20);
   check('随机无重复', new Set(random.question_ids).size === 20);
 
   // insufficient pool
   let insufficientOk = false;
   try {
-    createRandomSession({ count: 9999, chapterIds: [9] });
+    createRandomSession({ userId: 'sheep', count: 9999, chapterIds: [9] });
   } catch (e: any) {
     insufficientOk = e.status === 400 && e.available != null;
   }
   check('题量不足提示', insufficientOk);
 
   // wrong book
-  const wrongSession = createRandomSession({ count: 1, chapterIds: [1], types: ['single_choice'] });
+  const wrongSession = createRandomSession({
+    userId: 'sheep',
+    count: 1,
+    chapterIds: [1],
+    types: ['single_choice'],
+  });
   const wq = getQuestionById(wrongSession.question_ids[0])!;
   submitAnswer({
+    userId: 'sheep',
     sessionId: String(wrongSession.id),
     questionId: wq.id,
     userAnswer: 'Z',
   });
-  const wrongCount = (getDb().prepare('SELECT COUNT(*) AS c FROM wrong_book').get() as { c: number }).c;
+  const wrongCount = (
+    getDb().prepare(`SELECT COUNT(*) AS c FROM wrong_book WHERE user_id = 'sheep'`).get() as { c: number }
+  ).c;
   check('错题自动收录', wrongCount >= 1);
 
-  finishSession(String(chapterSession.id));
+  finishSession(String(chapterSession.id), 'sheep');
   check('结束练习', true);
 
   const ids = queryQuestionIds({ chapterIds: [13] });

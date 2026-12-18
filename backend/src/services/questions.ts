@@ -59,12 +59,13 @@ export function getQuestionsByIds(ids: string[]): QuestionRecord[] {
   const placeholders = ids.map(() => '?').join(',');
   const rows = getDb()
     .prepare(`SELECT * FROM questions WHERE id IN (${placeholders})`)
-    .all(...ids) as QuestionRow[];
+    .all(...ids) as unknown as QuestionRow[];
   const map = new Map(rows.map((r) => [r.id, rowToQuestion(r)]));
   return ids.map((id) => map.get(id)).filter(Boolean) as QuestionRecord[];
 }
 
 export interface QuestionFilter {
+  userId?: string;
   chapterIds?: number[];
   includeSupplemental?: boolean;
   onlySupplemental?: boolean;
@@ -76,7 +77,7 @@ export interface QuestionFilter {
 
 export function queryQuestionIds(filter: QuestionFilter = {}): string[] {
   const where: string[] = [];
-  const params: unknown[] = [];
+  const params: Array<string | number | null> = [];
 
   if (filter.questionIds?.length) {
     where.push(`q.id IN (${filter.questionIds.map(() => '?').join(',')})`);
@@ -101,20 +102,25 @@ export function queryQuestionIds(filter: QuestionFilter = {}): string[] {
   }
 
   if (filter.onlyWrong) {
-    where.push(`EXISTS (SELECT 1 FROM wrong_book w WHERE w.question_id = q.id)`);
+    if (!filter.userId) throw Object.assign(new Error('缺少用户上下文'), { status: 401 });
+    where.push(`EXISTS (SELECT 1 FROM wrong_book w WHERE w.user_id = ? AND w.question_id = q.id)`);
+    params.push(filter.userId);
   }
 
   if (filter.onlyUnmastered) {
+    if (!filter.userId) throw Object.assign(new Error('缺少用户上下文'), { status: 401 });
     where.push(`(
       NOT EXISTS (
         SELECT 1 FROM answer_records ar
-        WHERE ar.question_id = q.id AND ar.grade_result = 'correct'
+        JOIN practice_sessions ps ON ps.id = ar.session_id
+        WHERE ar.question_id = q.id AND ar.grade_result = 'correct' AND ps.user_id = ?
       )
       OR EXISTS (
         SELECT 1 FROM wrong_book w
-        WHERE w.question_id = q.id AND w.mastery_status != 'mastered'
+        WHERE w.user_id = ? AND w.question_id = q.id AND w.mastery_status != 'mastered'
       )
     )`);
+    params.push(filter.userId, filter.userId);
   }
 
   const sql = `

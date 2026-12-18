@@ -1,0 +1,26 @@
+**/node_modules
+**/dist
+**/.vite
+.git
+.github
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+backend/data
+frontend/dist
+**/*.log
+.DS_Store
+.idea
+.vscode
+scripts
+*.md
+agent-transcripts
+**/.cursor
+**/coverage
+**/*.map
+frontend/node_modules
+backend/node_modules
+# PDF 约 40MB，构建时排除，容器启动时从 GitHub 拉取
+data/*.pdf

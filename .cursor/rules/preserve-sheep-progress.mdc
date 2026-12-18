@@ -1,0 +1,22 @@
+---
+description: 发版与开发必须保留 sheep 账号学习记录，禁止清库
+alwaysApply: true
+---
+
+# 保留 sheep 账号学习记录
+
+`sheep` 是正式使用账号；`lion` 仅用于测试。两者数据隔离。
+
+## 硬性要求
+
+- **禁止**在迁移、部署、启动、重导题库时清空或覆盖 `sheep` 的做题 / 错题 / 答疑记录
+- **禁止** `DROP` / 无条件 `DELETE` 进度相关表（`practice_sessions`、`answer_records`、`wrong_book`、`chat_*`、`ai_explanations`）
+- schema 变更只能做**保留式迁移**；旧数据按用户归属保留，不得整表重建清数据
+- 清空进度必须同时满足：显式意图 + `ALLOW_CLEAR_PROGRESS=1`（见 `backend/src/db/migrations.ts`）
+- 云端库在 Fly 卷 `/data/sheep_study.db`；redeploy 只换镜像，不得换卷或删卷
+
+## 开发习惯
+
+- 用 `lion` 验证功能与回归；确认不影响后再视为对 `sheep` 安全
+- 改 DB / 导入 / bootstrap / Dockerfile / `fly.toml` 时，先核对是否会动到进度数据
+- 启动日志应能看到进度保留检查；若 sheep 计数异常下降，先停手排查，不要继续发版

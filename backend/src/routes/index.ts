@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { config } from '../config.js';
 import { getDb, getMeta } from '../db/index.js';
+import { getUserId } from '../middleware/auth.js';
+import { authRouter } from './auth.js';
 import {
   getChapterAnalytics,
   getDashboard,
@@ -31,9 +33,22 @@ import {
 } from '../services/practice.js';
 import { getQuestionById, listChapters, queryQuestionIds, toPublicQuestion } from '../services/questions.js';
 import { getWrongBookStats, listWrongBook } from '../services/wrongBook.js';
+import {
+  getKbPage,
+  getKnowledgePoint,
+  getMemorizeState,
+  listMemorizeQuestions,
+  parseMemorizeChapter,
+  parseMemorizeType,
+  saveMemorizeState,
+  scopeKey,
+  setMemorizeMastered,
+} from '../services/memorize.js';
 import type { QuestionType } from '../types.js';
 
 export const apiRouter = Router();
+
+apiRouter.use('/auth', authRouter);
 
 function asyncHandler(fn: (req: any, res: any, next: any) => Promise<any>) {
   return (req: any, res: any, next: any) => {
@@ -75,8 +90,8 @@ apiRouter.get(
 
 apiRouter.get(
   '/chapters',
-  asyncHandler(async (_req, res) => {
-    const analytics = getChapterAnalytics();
+  asyncHandler(async (req, res) => {
+    const analytics = getChapterAnalytics(getUserId(req));
     const supplementalCount = (
       getDb().prepare(`SELECT COUNT(*) AS c FROM questions WHERE section_id = 'supplemental'`).get() as { c: number }
     ).c;
@@ -118,11 +133,12 @@ apiRouter.get(
 
 apiRouter.get(
   '/dashboard',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const userId = getUserId(req);
     res.json({
-      ...getDashboard(),
-      chapters: getChapterAnalytics(),
-      recent_sessions: listRecentSessions(8),
+      ...getDashboard(userId),
+      chapters: getChapterAnalytics(userId),
+      recent_sessions: listRecentSessions(userId, 8),
     });
   }),
 );
@@ -130,9 +146,11 @@ apiRouter.get(
 apiRouter.post(
   '/practice/chapter',
   asyncHandler(async (req, res) => {
+    const userId = getUserId(req);
     const { chapter_id, types, resume, shuffle_options, full_course } = req.body || {};
     if (full_course) {
       const session = createFullCourseSession({
+        userId,
         types: parseTypes(types),
         shuffleOptions: shuffle_options,
         resume: resume !== false,
@@ -141,13 +159,14 @@ apiRouter.post(
       return res.json(session);
     }
     if (resume && chapter_id != null) {
-      const existing = resumeLatestChapterSession(chapter_id);
+      const existing = resumeLatestChapterSession(userId, chapter_id);
       if (existing) {
         sanitizeSession(existing);
         return res.json(existing);
       }
     }
     const session = createChapterSession({
+      userId,
       chapterId: chapter_id,
       types: parseTypes(types),
       shuffleOptions: shuffle_options,
@@ -162,6 +181,7 @@ apiRouter.post(
   asyncHandler(async (req, res) => {
     const body = req.body || {};
     const session = createRandomSession({
+      userId: getUserId(req),
       count: body.count === 'all' ? 'all' : Number(body.count || 20),
       chapterIds: Array.isArray(body.chapter_ids) ? body.chapter_ids.map(Number) : undefined,
       includeSupplemental: !!body.include_supplemental,
@@ -180,14 +200,14 @@ apiRouter.post(
 apiRouter.get(
   '/practice/sessions/recent',
   asyncHandler(async (req, res) => {
-    res.json({ sessions: listRecentSessions(Number(req.query.limit || 10)) });
+    res.json({ sessions: listRecentSessions(getUserId(req), Number(req.query.limit || 10)) });
   }),
 );
 
 apiRouter.get(
   '/practice/sessions/:id',
   asyncHandler(async (req, res) => {
-    const session = getSessionDetail(req.params.id);
+    const session = getSessionDetail(req.params.id, getUserId(req));
     sanitizeSession(session);
     res.json(session);
   }),
@@ -196,7 +216,7 @@ apiRouter.get(
 apiRouter.post(
   '/practice/sessions/:id/navigate',
   asyncHandler(async (req, res) => {
-    const session = navigateSession(req.params.id, Number(req.body?.index));
+    const session = navigateSession(req.params.id, Number(req.body?.index), getUserId(req));
     sanitizeSession(session);
     res.json(session);
   }),
@@ -205,7 +225,9 @@ apiRouter.post(
 apiRouter.post(
   '/practice/sessions/:id/answer',
   asyncHandler(async (req, res) => {
+    const userId = getUserId(req);
     const result = submitAnswer({
+      userId,
       sessionId: req.params.id,
       questionId: req.body?.question_id,
       userAnswer: req.body?.user_answer,
@@ -228,6 +250,7 @@ apiRouter.post(
               ? 'review'
               : 'incorrect';
         ai = await generateWrongExplanation({
+          userId,
           questionId: req.body.question_id,
           userAnswer: result.grade.normalized_user_answer,
           force: result.grade.result === 'incorrect', // 新错题强制生成并入库
@@ -255,21 +278,22 @@ apiRouter.post(
 apiRouter.post(
   '/practice/sessions/:id/finish',
   asyncHandler(async (req, res) => {
-    res.json(finishSession(req.params.id));
+    res.json(finishSession(req.params.id, getUserId(req)));
   }),
 );
 
 apiRouter.get(
   '/practice/sessions/:id/report',
   asyncHandler(async (req, res) => {
-    res.json(getSessionReport(req.params.id));
+    res.json(getSessionReport(req.params.id, getUserId(req)));
   }),
 );
 
 apiRouter.get(
   '/wrong-book',
   asyncHandler(async (req, res) => {
-    const items = listWrongBook({
+    const userId = getUserId(req);
+    const items = listWrongBook(userId, {
       chapterId: req.query.chapter_id ? Number(req.query.chapter_id) : undefined,
       questionType: req.query.question_type ? String(req.query.question_type) : undefined,
       masteryStatus: req.query.mastery_status ? String(req.query.mastery_status) : undefined,
@@ -283,7 +307,7 @@ apiRouter.get(
       history_json: undefined,
       has_ai: !!row.ai_explanation,
     }));
-    res.json({ stats: getWrongBookStats(), items });
+    res.json({ stats: getWrongBookStats(userId), items });
   }),
 );
 
@@ -294,21 +318,23 @@ apiRouter.post(
     if (!config.deepseek.apiKey) {
       return res.status(503).json({ error: '未配置 DeepSeek API Key', filled: 0, failed: 0 });
     }
+    const userId = getUserId(req);
     const limit = Math.min(Number(req.body?.limit || 5), 10);
     const missing = getDb()
       .prepare(
         `SELECT w.question_id, w.last_user_answer
          FROM wrong_book w
-         WHERE w.ai_explanation IS NULL OR trim(w.ai_explanation) = ''
+         WHERE w.user_id = ? AND (w.ai_explanation IS NULL OR trim(w.ai_explanation) = '')
          ORDER BY w.last_wrong_at DESC
          LIMIT ?`,
       )
-      .all(limit) as Array<{ question_id: string; last_user_answer: string }>;
+      .all(userId, limit) as Array<{ question_id: string; last_user_answer: string }>;
 
     const results: Array<{ question_id: string; ok: boolean; error?: string }> = [];
     for (const row of missing) {
       try {
         await generateWrongExplanation({
+          userId,
           questionId: row.question_id,
           userAnswer: row.last_user_answer || '',
           force: true,
@@ -324,9 +350,9 @@ apiRouter.post(
       getDb()
         .prepare(
           `SELECT COUNT(*) AS c FROM wrong_book
-           WHERE ai_explanation IS NULL OR trim(ai_explanation) = ''`,
+           WHERE user_id = ? AND (ai_explanation IS NULL OR trim(ai_explanation) = '')`,
         )
-        .get() as { c: number }
+        .get(userId) as { c: number }
     ).c;
 
     res.json({
@@ -344,6 +370,7 @@ apiRouter.post(
   asyncHandler(async (req, res) => {
     try {
       const result = await generateWrongExplanation({
+        userId: getUserId(req),
         questionId: req.body?.question_id,
         userAnswer: req.body?.user_answer,
         force: !!req.body?.force,
@@ -367,7 +394,7 @@ apiRouter.get(
   '/ai/explanation/:questionId',
   asyncHandler(async (req, res) => {
     const { getLatestExplanation } = await import('../services/wrongBook.js');
-    const cached = getLatestExplanation(req.params.questionId);
+    const cached = getLatestExplanation(getUserId(req), req.params.questionId);
     if (!cached) return res.status(404).json({ error: '暂无解析' });
     res.json(cached);
   }),
@@ -385,6 +412,7 @@ apiRouter.post(
   asyncHandler(async (req, res) => {
     try {
       const result = await chatWithPpt({
+        userId: getUserId(req),
         sessionId: req.body?.session_id,
         message: req.body?.message,
         chapterId: req.body?.chapter_id ?? null,
@@ -405,22 +433,100 @@ apiRouter.post(
 
 apiRouter.get(
   '/ai/chat/sessions',
-  asyncHandler(async (_req, res) => {
-    res.json({ sessions: listChatSessions() });
+  asyncHandler(async (req, res) => {
+    res.json({ sessions: listChatSessions(getUserId(req)) });
   }),
 );
 
 apiRouter.get(
   '/ai/chat/sessions/:id',
   asyncHandler(async (req, res) => {
-    res.json(getChatSession(req.params.id));
+    res.json(getChatSession(getUserId(req), req.params.id));
   }),
 );
 
 apiRouter.delete(
   '/ai/chat/sessions/:id',
   asyncHandler(async (req, res) => {
-    res.json(deleteChatSession(req.params.id));
+    res.json(deleteChatSession(getUserId(req), req.params.id));
+  }),
+);
+
+apiRouter.post(
+  '/ai/chat/sessions/:id/regenerate',
+  asyncHandler(async (req, res) => {
+    try {
+      res.json(
+        await chatWithPpt({
+          userId: getUserId(req),
+          sessionId: req.params.id,
+          message: '',
+          chapterId: req.body?.chapter_id ?? null,
+          regenerate: true,
+        }),
+      );
+    } catch (e: any) {
+      if (e?.code === 'NO_API_KEY' || e?.code === 'DEEPSEEK_API_ERROR' || e?.code === 'TIMEOUT') {
+        return res.status(e.status || 503).json({ error: 'AI 答疑暂时不可用', message: e.message, code: e.code });
+      }
+      throw e;
+    }
+  }),
+);
+
+// ---------- 背题模式（不判分、不写做题/错题记录） ----------
+
+apiRouter.get(
+  '/memorize/questions',
+  asyncHandler(async (req, res) => {
+    const chapter = parseMemorizeChapter(req.query.chapter);
+    const type = parseMemorizeType(req.query.type);
+    const items = listMemorizeQuestions(getUserId(req), chapter, type);
+    res.json({ chapter, type, scope_key: scopeKey(chapter, type), total: items.length, items });
+  }),
+);
+
+apiRouter.get(
+  '/memorize/state',
+  asyncHandler(async (req, res) => {
+    res.json(getMemorizeState(getUserId(req)));
+  }),
+);
+
+apiRouter.put(
+  '/memorize/state',
+  asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    res.json(
+      saveMemorizeState(
+        getUserId(req),
+        parseMemorizeChapter(body.chapter),
+        parseMemorizeType(body.type),
+        body.question_id ? String(body.question_id) : null,
+        Number(body.position || 0),
+      ),
+    );
+  }),
+);
+
+apiRouter.post(
+  '/memorize/mastered',
+  asyncHandler(async (req, res) => {
+    res.json(setMemorizeMastered(getUserId(req), String(req.body?.question_id || ''), !!req.body?.mastered));
+  }),
+);
+
+apiRouter.get(
+  '/memorize/knowledge/:id',
+  asyncHandler(async (req, res) => {
+    res.json(await getKnowledgePoint(req.params.id, req.query.refresh === '1'));
+  }),
+);
+
+apiRouter.get(
+  '/kb/page/:page',
+  asyncHandler(async (req, res) => {
+    res.json(getKbPage(Number(req.params.page)));
   }),
 );
 
@@ -453,13 +559,14 @@ apiRouter.get(
 
 apiRouter.get(
   '/analytics',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const userId = getUserId(req);
     res.json({
-      dashboard: getDashboard(),
-      chapters: getChapterAnalytics(),
-      types: getTypeAnalytics(),
-      weak_points: getWeakPoints(),
-      history: getHistoryTrend(40),
+      dashboard: getDashboard(userId),
+      chapters: getChapterAnalytics(userId),
+      types: getTypeAnalytics(userId),
+      weak_points: getWeakPoints(userId),
+      history: getHistoryTrend(userId, 40),
     });
   }),
 );

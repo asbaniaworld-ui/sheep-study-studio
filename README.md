@@ -93,7 +93,7 @@ npm run dev
 | `npm run dev` | 同时启动前后端 |
 | `npm run validate:questions` | 题库校验 |
 | `npm run import:questions` | 导入题库到 SQLite（默认保留做题记录） |
-| `npm run import:questions -- --clear-progress` | 导入题库并清空练习/错题记录 |
+| `ALLOW_CLEAR_PROGRESS=1 npm run import:questions -- --clear-progress` | 导入题库并清空练习/错题（需双确认） |
 | `npm run build:kb` | 重建 PPT 知识库 |
 | `npm run test:api` | 后端核心功能测试 |
 | `npm run build` | 生产构建 |
@@ -105,19 +105,32 @@ npm run dev
 - 引用区分 **PDF 真实页码** 与（若可识别的）课件幻灯片编号
 - PPT 无依据时会明确提示；通用知识标记为「补充知识」
 
+## 账号与数据隔离
+
+固定两个账号，密码不写在仓库里，通过环境变量配置：
+
+| 账号 | 用途 | 密码变量 |
+|---|---|---|
+| `sheep` | 正式使用 | `SHEEP_PASSWORD` |
+| `lion` | 测试 | `LION_PASSWORD` |
+
+本地写在 `.env`；云端用 `fly secrets set SHEEP_PASSWORD=... LION_PASSWORD=...`。未设置的账号无法登录。
+
+两边的做题、错题本、答疑记录完全分开。可在 lion 上随便测、随便升级验证；**不会动到 sheep 的记录**。
+
 ## 数据持久化（学习记录不会丢）
 
-SQLite 数据库默认路径：`backend/data/sheep_study.db`（已在 `.gitignore`，每人本地一份）。
-
-包含：题目、练习会话、答题记录、错题本、AI 解析、聊天记录、PPT 页面索引。
+- 本地：`backend/data/sheep_study.db`
+- 云端（Fly）：`/data/sheep_study.db`（挂在 `sheep_data` 持久卷上）
 
 保证：
 
-- **重新打开 / 重启服务**：只要不删 `sheep_study.db`，练习进度、错题本、AI 对话都会保留
-- **再次启动自动导入**：仅当数据库里还没有题目时才会导入；已有题库时不会清空学习记录
-- **手动重导题库**：`npm run import:questions` 默认**保留**做题记录；若确实要清空，再加 `--clear-progress`
+- **redeploy / 重启 / 发版**：只更新代码镜像，**不会**重置 SQLite；sheep 与 lion 进度都保留
+- **schema 升级**：只做保留式迁移（旧数据归入对应用户），禁止 `DROP` 清进度
+- **自动导入题库**：仅当库里还没有题目时导入，且不会清空学习记录
+- **手动清空**：必须同时满足 `--clear-progress` 与环境变量 `ALLOW_CLEAR_PROGRESS=1`，否则拒绝执行
 
-发给朋友使用时：每人各自克隆运行，学习记录互不影响、保存在各自电脑上。
+用 lion 做测试、用 sheep 正式刷题，是安全的；不要删除 Fly 卷或本地 `sheep_study.db` 文件。
 
 ## 验收相关报告
 
@@ -132,6 +145,28 @@ SQLite 数据库默认路径：`backend/data/sheep_study.db`（已在 `.gitignor
 3. `node:sqlite` 在 Node 中仍为实验特性，需 Node 22+。
 4. 题库中存在少量题干高度相似的题目（校验报告 warning），按源数据保留，未擅自删改。
 5. 第九、十一、十二、十三章在 PDF 中覆盖不完整或无客观题，属源数据事实，系统如实展示。
+
+## 手机随时访问（云端部署）
+
+本地电脑关机后手机就打不开。要「随时用」，需要部署到云端（推荐 [Fly.io](https://fly.io)，带持久磁盘保存学习记录）。
+
+已提供：
+
+- `Dockerfile`：单容器跑前端 + API + SQLite
+- `fly.toml`：Fly.io 配置（`/data` 卷持久化数据库）
+
+简要步骤：
+
+```bash
+# 1. 安装 flyctl 并登录
+# 2. 在项目根目录
+fly apps create sheep-study-studio   # 若名字被占用可改名，并同步改 fly.toml
+fly volumes create sheep_data --region nrt --size 3
+fly secrets set DEEPSEEK_API_KEY=sk-your-key
+fly deploy
+```
+
+部署成功后会得到类似 `https://sheep-study-studio.fly.dev` 的地址，手机浏览器打开即可；学习记录写在云端磁盘，重开不会丢。
 
 ## 安全提示
 
