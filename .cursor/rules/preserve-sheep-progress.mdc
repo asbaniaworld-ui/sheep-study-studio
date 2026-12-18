@@ -15,6 +15,13 @@ alwaysApply: true
 - 清空进度必须同时满足：显式意图 + `ALLOW_CLEAR_PROGRESS=1`（见 `backend/src/db/migrations.ts`）
 - 云端库在 Fly 卷 `/data/sheep_study.db`；redeploy 只换镜像，不得换卷或删卷
 
+## 备份（出问题之前先备份）
+
+- **每次 `fly deploy` 前必须先跑 `scripts/backup-fly.ps1`**，确认本机 `backups/` 拿到新副本且 sheep 计数正确后才部署；备份失败就不部署
+- 服务启动时：有 schema 升级先自动快照（`pre-migrate`），否则每 20 小时一份（`daily`），存 `/data/backups`，保留最近 40 份
+- 任何会动 DB 的手工操作（ssh 改库、恢复、迁移脚本）前，同样先备份
+- 备份文件含个人记录，`backups/` 已 gitignore，禁止提交
+
 ## 开发习惯
 
 - 用 `lion` 验证功能与回归；确认不影响后再视为对 `sheep` 安全

@@ -85,6 +85,7 @@ export const api = {
     request<any>('/api/memorize/mastered', { method: 'POST', body: JSON.stringify({ question_id, mastered }) }),
   knowledgePoint: (questionId: string, refresh = false) =>
     request<any>(`/api/memorize/knowledge/${questionId}${refresh ? '?refresh=1' : ''}`),
+  exportRecordsUrl: `${BASE}/api/export/my-records`,
   kbPage: (page: number) => request<any>(`/api/kb/page/${page}`),
   kbStatus: () => request<any>('/api/kb/status'),
   kbBuild: (force = false) =>

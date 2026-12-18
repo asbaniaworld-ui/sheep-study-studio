@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Spin, message } from 'antd';
 import { Link, useNavigate } from 'react-router-dom';
+import { DownloadOutlined } from '@ant-design/icons';
 import {
   Bar,
   CartesianGrid,
@@ -192,6 +193,16 @@ export default function HomePage() {
           </div>
           <div className="home-chart-chip muted">横轴为章节号 · 点击图表可去练习</div>
         </div>
+      </div>
+
+      <div className="panel home-backup">
+        <div>
+          <strong>备份我的学习记录</strong>
+          <p>把做题、错题、答疑和背题进度下载成一个文件，留在手机或电脑里。服务器每天也会自动备份。</p>
+        </div>
+        <Button icon={<DownloadOutlined />} href={api.exportRecordsUrl} download>
+          下载备份
+        </Button>
       </div>
     </div>
   );

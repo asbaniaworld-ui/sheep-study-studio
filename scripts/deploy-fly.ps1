@@ -41,6 +41,12 @@ if (Test-Path $envPath) {
   }
 }
 
+if ($vols | Where-Object { $_.Name -eq "sheep_data" }) {
+  Write-Host "部署前先备份线上数据库..."
+  powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "backup-fly.ps1")
+  if ($LASTEXITCODE -ne 0) { throw "备份失败，已中止部署（不会动线上数据）" }
+}
+
 fly deploy -a $app
 fly status -a $app
 Write-Host ""

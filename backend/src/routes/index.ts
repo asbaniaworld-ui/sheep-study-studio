@@ -33,6 +33,7 @@ import {
 } from '../services/practice.js';
 import { getQuestionById, listChapters, queryQuestionIds, toPublicQuestion } from '../services/questions.js';
 import { getWrongBookStats, listWrongBook } from '../services/wrongBook.js';
+import { exportUserRecords } from '../services/exportRecords.js';
 import {
   getKbPage,
   getKnowledgePoint,
@@ -471,6 +472,18 @@ apiRouter.post(
       }
       throw e;
     }
+  }),
+);
+
+apiRouter.get(
+  '/export/my-records',
+  asyncHandler(async (req, res) => {
+    const userId = getUserId(req);
+    const data = exportUserRecords(userId);
+    const day = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${userId}-study-records-${day}.json"`);
+    res.send(JSON.stringify(data, null, 2));
   }),
 );
 

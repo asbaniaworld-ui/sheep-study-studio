@@ -16,7 +16,7 @@ function columnNames(db: DatabaseSync, table: string): string[] {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name);
 }
 
-function getSchemaVersion(db: DatabaseSync): number {
+export function getSchemaVersion(db: DatabaseSync): number {
   if (!tableExists(db, 'meta')) return 0;
   const row = db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as
     | { value: string }

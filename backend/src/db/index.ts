@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { config, ensureDataDirs } from '../config.js';
+import { backupOnStartup, scheduleDailyBackup } from './backup.js';
 import {
   assertNoAccidentalWipe,
+  CURRENT_SCHEMA_VERSION,
+  getSchemaVersion,
   runSchemaMigrations,
 } from './migrations.js';
 import { SCHEMA_SQL } from './schema.js';
@@ -37,6 +40,9 @@ export function getDb(): DatabaseSync {
   ensureDataDirs();
   fs.mkdirSync(path.dirname(config.databasePath), { recursive: true });
   db = new DatabaseSync(config.databasePath);
+  // 任何结构变更之前先留一份完整快照
+  backupOnStartup(db, { pendingMigration: getSchemaVersion(db) < CURRENT_SCHEMA_VERSION });
+  scheduleDailyBackup(db);
   // CREATE IF NOT EXISTS：不会改已有表结构，也不会清数据
   db.exec(SCHEMA_SQL);
   runSchemaMigrations(db);
